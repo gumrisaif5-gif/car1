@@ -50,13 +50,17 @@ const CAMERA_NAMES := {"iso": "الكاميرا: علوية", "chase": "الكا
 
 const DIFFICULTY_SKILL := [0.84, 0.93, 1.0]
 
+const SCALES := [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+## particles: 0 = none, 1 = player only, 2 = all cars
 const PRESETS := {
-	"low":    {"shadows": 0, "aa": 0, "scale": 0.7,  "glow": false, "scenery": 0, "particles": true, "fog": false},
-	"medium": {"shadows": 1, "aa": 1, "scale": 0.85, "glow": true,  "scenery": 1, "particles": true, "fog": true},
-	"high":   {"shadows": 2, "aa": 2, "scale": 1.0,  "glow": true,  "scenery": 2, "particles": true, "fog": true},
-	"ultra":  {"shadows": 3, "aa": 3, "scale": 1.0,  "glow": true,  "scenery": 2, "particles": true, "fog": true},
+	"low":    {"shadows": 0, "aa": 0, "scale": 0.6, "glow": false, "scenery": 0, "particles": 1, "fog": false},
+	"medium": {"shadows": 1, "aa": 1, "scale": 0.8, "glow": false, "scenery": 1, "particles": 1, "fog": true},
+	"high":   {"shadows": 2, "aa": 2, "scale": 0.9, "glow": true,  "scenery": 2, "particles": 2, "fog": true},
+	"ultra":  {"shadows": 3, "aa": 3, "scale": 1.0, "glow": true,  "scenery": 2, "particles": 2, "fog": true},
 }
 const GRAPHICS_KEYS := ["shadows", "aa", "scale", "glow", "scenery", "particles", "fog"]
+
+signal quality_lowered(text: String)
 
 var settings := {}
 var race_config := {
@@ -113,7 +117,87 @@ func _build_fps_counter() -> void:
 	_fps_label.position = Vector2(-250, 24)
 	_fps_layer.add_child(_fps_label)
 
+# ---------------------------------------------------------------- auto quality
+## If the frame rate stays low during a race, lower the graphics one step at a time
+## (and keep it lowered), so weak phones and laptops end up with a smooth game.
+
+var _gov_t := 0.0
+var _gov_n := 0
+var _gov_warm := 0
+
+func _governor(delta: float) -> void:
+	var sc := get_tree().current_scene
+	if not settings.auto_quality or get_tree().paused or sc == null or not ("state" in sc) or sc.state != "racing":
+		_gov_t = 0.0
+		_gov_n = 0
+		return
+	_gov_t += delta
+	_gov_n += 1
+	if _gov_t < 2.0:
+		return
+	var fps := _gov_n / _gov_t
+	_gov_t = 0.0
+	_gov_n = 0
+	if _gov_warm < 2:
+		_gov_warm += 1
+		return
+	var cap: int = settings.max_fps if settings.max_fps > 0 else 60
+	if fps < cap * 0.8 and _lower_quality():
+		_gov_warm = 1   # wait a little before judging the new setting
+
+func _lower_quality() -> bool:
+	var s := settings
+	var what := ""
+	if s.glow:
+		s.glow = false
+		what = "التوهج"
+	elif s.particles > 1:
+		s.particles = 1
+		what = "دخان المنافسين"
+	elif s.shadows > 1:
+		s.shadows -= 1
+		what = "الظلال"
+	elif s.aa > 1:
+		s.aa = 1
+		what = "تنعيم الحواف"
+	elif _scale_index() > 2:
+		s.scale = SCALES[_scale_index() - 1]
+		what = "دقة العرض"
+	elif s.scenery > 0:
+		s.scenery = 0
+		what = "الأشجار"
+	elif s.shadows > 0:
+		s.shadows = 0
+		what = "الظلال"
+	elif s.aa > 0:
+		s.aa = 0
+		what = "تنعيم الحواف"
+	elif _scale_index() > 0:
+		s.scale = SCALES[_scale_index() - 1]
+		what = "دقة العرض"
+	elif s.fog:
+		s.fog = false
+		what = "الضباب"
+	elif s.particles > 0:
+		s.particles = 0
+		what = "الدخان"
+	else:
+		return false
+	s.preset = "custom"
+	apply_settings()
+	save()
+	quality_lowered.emit("خُفضت الرسوم تلقائيًا: " + what)
+	return true
+
+func _scale_index() -> int:
+	var best := 0
+	for i in SCALES.size():
+		if absf(SCALES[i] - float(settings.scale)) < absf(SCALES[best] - float(settings.scale)):
+			best = i
+	return best
+
 func _process(delta: float) -> void:
+	_governor(delta)
 	if _fps_label == null:
 		return
 	_fps_label.visible = settings.show_fps
@@ -163,7 +247,8 @@ func vibrate(ms: int) -> void:
 
 func default_settings() -> Dictionary:
 	var s := {
-		"preset": "medium",
+		"preset": "low" if is_mobile() else "medium",
+		"auto_quality": true,
 		"max_fps": 60,
 		"vsync": true,
 		"sky": "random",
@@ -181,7 +266,7 @@ func default_settings() -> Dictionary:
 		"tilt_sensitivity": 1.0,
 		"vibration": true,
 	}
-	s.merge(PRESETS["medium"], true)
+	s.merge(PRESETS[s.preset], true)
 	return s
 
 func apply_preset(preset: String) -> void:
@@ -232,7 +317,7 @@ func apply_environment(env: Environment, sun: DirectionalLight3D, sky_key: Strin
 		env.fog_enabled = settings.fog
 	if sun:
 		sun.shadow_enabled = settings.shadows > 0
-		sun.directional_shadow_max_distance = [20.0, 25.0, 35.0, 50.0][settings.shadows]
+		sun.directional_shadow_max_distance = [20.0, 16.0, 24.0, 38.0][settings.shadows]
 		sun.light_color = sky.sun
 		sun.light_energy = sky.energy
 
@@ -272,12 +357,14 @@ func start_race(new_track: bool) -> void:
 	if new_track and race_config.random_track:
 		race_config.seed = randi_range(1, 999999)
 	mode = "race"
+	_gov_warm = 0
 	save()
 	get_tree().paused = false
 	get_tree().change_scene_to_file(RACE_SCENE)
 
 func go_to_menu() -> void:
 	mode = "menu"
+	_gov_warm = 0
 	get_tree().paused = false
 	get_tree().change_scene_to_file(RACE_SCENE)
 

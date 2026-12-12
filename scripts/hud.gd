@@ -120,6 +120,7 @@ func _ready() -> void:
 	_wrong.visible = false
 
 
+	Game.quality_lowered.connect(_on_quality_lowered)
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -144,7 +145,16 @@ func _center_box(l: Label, y: float) -> void:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
+var _hud_t := 0.0
+
 func _process(delta: float) -> void:
+	_hud_t += delta
+	if _hud_t >= 0.066:   # text is rebuilt ~15 times a second (cheaper on phones)
+		_hud_t = 0.0
+		_update_texts()
+	_update_state(delta)
+
+func _update_texts() -> void:
 	var p: Vehicle = race.player
 	_place.text = str(p.place)
 	_place_of.text = "/%d" % race.vehicles.size()
@@ -168,13 +178,16 @@ func _process(delta: float) -> void:
 		get_tree().create_timer(0.9, true).timeout.connect(func(): if _center.text == "انطلق!": _center.text = "")
 
 	_wrong.visible = p.wrong_way_time > 1.0 and not p.finished
+
+func _update_state(delta: float) -> void:
 	if _msg_time > 0.0:
 		_msg_time -= delta
 		if _msg_time <= 0.0: _msg.text = ""
-
-
 	if Input.is_action_just_pressed("pause"):
 		toggle_pause()
+
+func _on_quality_lowered(text: String) -> void:
+	message(text, 2.5)
 
 func _pop(l: Control) -> void:
 	l.pivot_offset = l.size * 0.5

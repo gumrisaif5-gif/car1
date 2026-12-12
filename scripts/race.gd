@@ -64,7 +64,9 @@ func _build_world() -> void:
 	pano.panorama = img
 	var sky := Sky.new()
 	sky.sky_material = pano
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.background_mode = Environment.BG_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.fog_light_color = Color(0.7, 0.8, 0.95)
@@ -181,9 +183,13 @@ func _spawn_vehicles() -> void:
 
 	# Car models: player's choice, then the other trucks
 	var others := []
-	for i in 4:
+	for i in Game.CARS.size():
 		if i != player_car: others.append(i)
-	others.shuffle()
+	for i in range(others.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = others[i]
+		others[i] = others[j]
+		others[j] = tmp
 
 	var n := gen.points.size()
 	var start := gen.points[1]               # middle of the finish tile
@@ -203,7 +209,7 @@ func _spawn_vehicles() -> void:
 		v.wp = posmod(-1, n)
 		v.safe_wp = v.wp
 		v.is_player = is_player
-		v.particles_enabled = Game.settings.particles
+		v.particles_enabled = Game.settings.particles >= (1 if is_player else 2)
 		if is_player:
 			player = v
 			v.impact.connect(_on_player_impact)
@@ -213,6 +219,8 @@ func _spawn_vehicles() -> void:
 			v.ai = AIDriver.new(gen.points, s, rng)
 			v.ai.use_nitro = cfg.difficulty > 0 or menu_mode
 			v.volume_offset = -7.0 if not menu_mode else -14.0
+			v.engine_sound.max_distance = 30.0
+			v.engine_sound.unit_size = 6.0
 		vehicles.append(v)
 	if player == null:
 		player = vehicles[0]
@@ -236,7 +244,7 @@ func _apply_settings() -> void:
 	Game.apply_environment(env, sun, sky_key)
 	_draw_scenery()
 	for v in vehicles:
-		v.particles_enabled = Game.settings.particles
+		v.particles_enabled = Game.settings.particles >= (1 if v == player else 2)
 	if view and not menu_mode:
 		view.mode = Game.settings.camera
 

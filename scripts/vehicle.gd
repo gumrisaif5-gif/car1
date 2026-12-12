@@ -134,6 +134,8 @@ func _ready() -> void:
 	sphere.physics_material_override = _tyres
 	sphere.collision_mask = 1 | 8      # collide with the world and with other cars
 	sphere.can_sleep = false
+	screech_sound.volume_db = -80.0
+	screech_sound.stop()
 	prev_position = vehicle_model.position
 
 func _physics_process(delta):
@@ -303,6 +305,11 @@ func effect_trails():
 	var target_volume = -80.0
 	if should_emit: target_volume = remap(clamp(drift_intensity, 0.25, 2.0), 0.25, 2.0, -10.0, 0.0) + volume_offset
 
+	# A silent looping sound still costs CPU on phones, so only play it while skidding
+	if should_emit and not screech_sound.playing:
+		screech_sound.play()
+	elif not should_emit and screech_sound.playing and screech_sound.volume_db < -60.0:
+		screech_sound.stop()
 	screech_sound.pitch_scale = lerp(screech_sound.pitch_scale, clamp(abs(linear_speed), 1.0, 3.0), 0.1)
 	screech_sound.volume_db = lerp(screech_sound.volume_db, target_volume, 10.0 * get_physics_process_delta_time())
 

@@ -3,8 +3,13 @@ extends Control
 
 var race
 
-func _process(_d: float) -> void:
-	queue_redraw()
+var _t := 0.0
+
+func _process(d: float) -> void:
+	_t += d
+	if _t >= 0.05:   # redraw 20 times a second, it is plenty for a map
+		_t = 0.0
+		queue_redraw()
 
 func _draw() -> void:
 	if race == null or race.gen.points.is_empty():

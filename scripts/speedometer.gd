@@ -4,8 +4,13 @@ extends Control
 var vehicle: Vehicle
 const MAX_KMH := 200.0
 
-func _process(_d: float) -> void:
-	queue_redraw()
+var _t := 0.0
+
+func _process(d: float) -> void:
+	_t += d
+	if _t >= 0.033:   # 30 redraws a second
+		_t = 0.0
+		queue_redraw()
 
 func _draw() -> void:
 	if vehicle == null:
